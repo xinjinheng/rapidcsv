@@ -211,6 +211,21 @@ if(RAPIDCSV_BUILD_TESTS)
   add_example(ex007 examples/ex007.cpp)
   add_example(ex008 examples/ex008.cpp)
   add_example(ex009 examples/ex009.cpp)
+  
+  # Add extension example with dependencies
+  if(CMAKE_BUILD_TYPE MATCHES "Debug")
+    # Find nlohmann/json
+    find_package(nlohmann_json REQUIRED)
+    
+    # Find pugixml
+    find_package(pugixml REQUIRED)
+    
+    # Find OpenMP
+    find_package(OpenMP REQUIRED)
+    
+    add_executable(ex101_extensions examples/ex101_extensions.cpp)
+    target_link_libraries(ex101_extensions PUBLIC rapidcsv nlohmann_json::nlohmann_json pugixml::pugixml OpenMP::OpenMP_CXX)
+  endif()
 
 endif()
 
