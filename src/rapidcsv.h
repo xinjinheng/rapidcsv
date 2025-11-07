@@ -26,6 +26,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <typeinfo>
@@ -104,6 +105,98 @@ namespace rapidcsv
     {
       return "unsupported conversion datatype";
     }
+  };
+
+  /**
+   * @brief     Exception thrown when file I/O operations fail.
+   */
+  class file_io_error : public std::exception
+  {
+  public:
+    explicit file_io_error(const std::string& pMessage)
+      : mMessage(pMessage)
+    {}
+
+    /**
+     * @brief   Provides details about the exception
+     * @returns an explanatory string
+     */
+    const char* what() const throw() override
+    {
+      return mMessage.c_str();
+    }
+
+  private:
+    std::string mMessage;
+  };
+
+  /**
+   * @brief     Exception thrown when CSV parsing fails.
+   */
+  class parse_error : public std::exception
+  {
+  public:
+    explicit parse_error(const std::string& pMessage)
+      : mMessage(pMessage)
+    {}
+
+    /**
+     * @brief   Provides details about the exception
+     * @returns an explanatory string
+     */
+    const char* what() const throw() override
+    {
+      return mMessage.c_str();
+    }
+
+  private:
+    std::string mMessage;
+  };
+
+  /**
+   * @brief     Exception thrown when memory allocation fails.
+   */
+  class memory_error : public std::exception
+  {
+  public:
+    explicit memory_error(const std::string& pMessage)
+      : mMessage(pMessage)
+    {}
+
+    /**
+     * @brief   Provides details about the exception
+     * @returns an explanatory string
+     */
+    const char* what() const throw() override
+    {
+      return mMessage.c_str();
+    }
+
+  private:
+    std::string mMessage;
+  };
+
+  /**
+   * @brief     Exception thrown when network operations fail.
+   */
+  class network_error : public std::exception
+  {
+  public:
+    explicit network_error(const std::string& pMessage)
+      : mMessage(pMessage)
+    {}
+
+    /**
+     * @brief   Provides details about the exception
+     * @returns an explanatory string
+     */
+    const char* what() const throw() override
+    {
+      return mMessage.c_str();
+    }
+
+  private:
+    std::string mMessage;
   };
 
   /**
@@ -1139,6 +1232,7 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const size_t pColumnIdx, const size_t pRowIdx) const
     {
+      std::lock_guard<std::mutex> lock(mMutex);
       const size_t dataColumnIdx = GetDataColumnIndex(pColumnIdx);
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
 
@@ -1298,6 +1392,7 @@ namespace rapidcsv
     template<typename T>
     void SetCell(const size_t pColumnIdx, const size_t pRowIdx, const T& pCell)
     {
+      std::lock_guard<std::mutex> lock(mMutex);
       const size_t dataColumnIdx = GetDataColumnIndex(pColumnIdx);
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
 
@@ -1334,6 +1429,7 @@ namespace rapidcsv
     template<typename T>
     void SetCell(const std::string& pColumnName, const std::string& pRowName, const T& pCell)
     {
+      std::lock_guard<std::mutex> lock(mMutex);
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -1358,6 +1454,7 @@ namespace rapidcsv
     template<typename T>
     void SetCell(const size_t pColumnIdx, const std::string& pRowName, const T& pCell)
     {
+      std::lock_guard<std::mutex> lock(mMutex);
       const int rowIdx = GetRowIdx(pRowName);
       if (rowIdx < 0)
       {
@@ -1376,6 +1473,7 @@ namespace rapidcsv
     template<typename T>
     void SetCell(const std::string& pColumnName, const size_t pRowIdx, const T& pCell)
     {
+      std::lock_guard<std::mutex> lock(mMutex);
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -1514,10 +1612,17 @@ namespace rapidcsv
   private:
     void ReadCsv()
     {
-      std::ifstream stream;
-      stream.exceptions(std::ifstream::failbit | std::ifstream::badbit);
-      stream.open(mPath, std::ios::binary);
-      ReadCsv(stream);
+      try
+      {
+        std::ifstream stream;
+        stream.exceptions(std::ifstream::failbit | std::ifstream::badbit);
+        stream.open(mPath, std::ios::binary);
+        ReadCsv(stream);
+      }
+      catch (const std::ios_base::failure& e)
+      {
+        throw file_io_error("Failed to read file '" + mPath + "': " + e.what());
+      }
     }
 
     void ReadCsv(std::istream& pStream)
@@ -1597,7 +1702,15 @@ namespace rapidcsv
     void ParseCsv(std::istream& pStream, std::streamsize p_FileLength)
     {
       const std::streamsize bufLength = 64 * 1024;
-      std::vector<char> buffer(bufLength);
+      std::vector<char> buffer;
+      try
+      {
+        buffer.resize(bufLength);
+      }
+      catch (const std::bad_alloc& e)
+      {
+        throw memory_error("Failed to allocate buffer: " + std::string(e.what()));
+      }
       std::vector<std::string> row;
       std::string cell;
       bool quoted = false;
@@ -1722,6 +1835,12 @@ namespace rapidcsv
         cell.clear();
         row.clear();
         quoted = false;
+      }
+
+      // Check for unmatched quotes
+      if (quoted)
+      {
+        throw parse_error("Unmatched quote found in CSV file");
       }
 
       // Assume CR/LF if at least half the linebreaks have CR
@@ -1953,5 +2072,6 @@ namespace rapidcsv
     bool mIsLE = false;
 #endif
     bool mHasUtf8BOM = false;
+    mutable std::mutex mMutex;
   };
 }
