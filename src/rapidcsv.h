@@ -90,20 +90,169 @@ namespace rapidcsv
   };
 
   /**
-   * @brief     Exception thrown when attempting to access Document data in a datatype which
-   *            is not supported by the Converter class.
+   * @brief     Base exception class for all rapidcsv exceptions.
    */
-  class no_converter : public std::exception
+  class Exception : public std::exception
   {
   public:
+    /**
+     * @brief   Constructor
+     * @param   pMessage              exception message
+     * @param   pFunction             function name where exception occurred
+     * @param   pLine                 line number where exception occurred
+     */
+    explicit Exception(const std::string& pMessage, const std::string& pFunction = "", int pLine = 0)
+      : mMessage(pMessage)
+    {
+      if (!pFunction.empty() || pLine > 0)
+      {
+        mMessage += " [";
+        if (!pFunction.empty())
+        {
+          mMessage += pFunction;
+          if (pLine > 0)
+          {
+            mMessage += ":";
+          }
+        }
+        if (pLine > 0)
+        {
+          mMessage += std::to_string(pLine);
+        }
+        mMessage += "]";
+      }
+    }
+
     /**
      * @brief   Provides details about the exception
      * @returns an explanatory string
      */
     const char* what() const throw() override
     {
-      return "unsupported conversion datatype";
+      return mMessage.c_str();
     }
+
+  private:
+    std::string mMessage;
+  };
+
+  /**
+   * @brief     Exception thrown when attempting to access Document data in a datatype which
+   *            is not supported by the Converter class.
+   */
+  class no_converter : public Exception
+  {
+  public:
+    /**
+     * @brief   Constructor
+     * @param   pFunction             function name where exception occurred
+     * @param   pLine                 line number where exception occurred
+     */
+    explicit no_converter(const std::string& pFunction = "", int pLine = 0)
+      : Exception("unsupported conversion datatype", pFunction, pLine)
+    {}
+  };
+
+  /**
+   * @brief     Exception thrown when a null pointer is encountered.
+   */
+  class NullPointerException : public Exception
+  {
+  public:
+    /**
+     * @brief   Constructor
+     * @param   pMessage              exception message
+     * @param   pFunction             function name where exception occurred
+     * @param   pLine                 line number where exception occurred
+     */
+    explicit NullPointerException(const std::string& pMessage, const std::string& pFunction = "", int pLine = 0)
+      : Exception(pMessage, pFunction, pLine)
+    {}
+  };
+
+  /**
+   * @brief     Exception thrown when a network error occurs.
+   */
+  class NetworkException : public Exception
+  {
+  public:
+    /**
+     * @brief   Constructor
+     * @param   pMessage              exception message
+     * @param   pFunction             function name where exception occurred
+     * @param   pLine                 line number where exception occurred
+     */
+    explicit NetworkException(const std::string& pMessage, const std::string& pFunction = "", int pLine = 0)
+      : Exception(pMessage, pFunction, pLine)
+    {}
+  };
+
+  /**
+   * @brief     Exception thrown when a network or read timeout occurs.
+   */
+  class TimeoutException : public Exception
+  {
+  public:
+    /**
+     * @brief   Constructor
+     * @param   pMessage              exception message
+     * @param   pFunction             function name where exception occurred
+     * @param   pLine                 line number where exception occurred
+     */
+    explicit TimeoutException(const std::string& pMessage, const std::string& pFunction = "", int pLine = 0)
+      : Exception(pMessage, pFunction, pLine)
+    {}
+  };
+
+  /**
+   * @brief     Exception thrown when incomplete data is encountered during CSV parsing.
+   */
+  class IncompleteDataException : public Exception
+  {
+  public:
+    /**
+     * @brief   Constructor
+     * @param   pMessage              exception message
+     * @param   pFunction             function name where exception occurred
+     * @param   pLine                 line number where exception occurred
+     */
+    explicit IncompleteDataException(const std::string& pMessage, const std::string& pFunction = "", int pLine = 0)
+      : Exception(pMessage, pFunction, pLine)
+    {}
+  };
+
+  /**
+   * @brief     Exception thrown when memory usage exceeds the specified limit.
+   */
+  class MemoryLimitException : public Exception
+  {
+  public:
+    /**
+     * @brief   Constructor
+     * @param   pMessage              exception message
+     * @param   pFunction             function name where exception occurred
+     * @param   pLine                 line number where exception occurred
+     */
+    explicit MemoryLimitException(const std::string& pMessage, const std::string& pFunction = "", int pLine = 0)
+      : Exception(pMessage, pFunction, pLine)
+    {}
+  };
+
+  /**
+   * @brief     Exception thrown when an invalid operation is performed on a Document instance.
+   */
+  class InvalidOperationException : public Exception
+  {
+  public:
+    /**
+     * @brief   Constructor
+     * @param   pMessage              exception message
+     * @param   pFunction             function name where exception occurred
+     * @param   pLine                 line number where exception occurred
+     */
+    explicit InvalidOperationException(const std::string& pMessage, const std::string& pFunction = "", int pLine = 0)
+      : Exception(pMessage, pFunction, pLine)
+    {}
   };
 
   /**
@@ -273,7 +422,7 @@ namespace rapidcsv
       }
       else
       {
-        throw no_converter();
+        throw no_converter(__FUNCTION__, __LINE__);
       }
     }
 
@@ -480,10 +629,25 @@ namespace rapidcsv
       , mData()
       , mColumnNames()
       , mRowNames()
+      , mIsValid(false)
     {
-      if (!mPath.empty())
+      try
       {
-        ReadCsv();
+        if (!mPath.empty())
+        {
+          ReadCsv();
+          mIsValid = true;
+        }
+        else
+        {
+          // Empty document is considered valid for now
+          mIsValid = true;
+        }
+      }
+      catch (const std::exception&)
+      {
+        mIsValid = false;
+        throw;
       }
     }
 
@@ -509,8 +673,18 @@ namespace rapidcsv
       , mData()
       , mColumnNames()
       , mRowNames()
+      , mIsValid(false)
     {
-      ReadCsv(pStream);
+      try
+      {
+        ReadCsv(pStream);
+        mIsValid = true;
+      }
+      catch (const std::exception&)
+      {
+        mIsValid = false;
+        throw;
+      }
     }
 
     /**
@@ -529,12 +703,21 @@ namespace rapidcsv
               const ConverterParams& pConverterParams = ConverterParams(),
               const LineReaderParams& pLineReaderParams = LineReaderParams())
     {
-      mPath = pPath;
-      mLabelParams = pLabelParams;
-      mSeparatorParams = pSeparatorParams;
-      mConverterParams = pConverterParams;
-      mLineReaderParams = pLineReaderParams;
-      ReadCsv();
+      try
+      {
+        mPath = pPath;
+        mLabelParams = pLabelParams;
+        mSeparatorParams = pSeparatorParams;
+        mConverterParams = pConverterParams;
+        mLineReaderParams = pLineReaderParams;
+        ReadCsv();
+        mIsValid = true;
+      }
+      catch (const std::exception&)
+      {
+        mIsValid = false;
+        throw;
+      }
     }
 
     /**
@@ -552,12 +735,21 @@ namespace rapidcsv
               const ConverterParams& pConverterParams = ConverterParams(),
               const LineReaderParams& pLineReaderParams = LineReaderParams())
     {
-      mPath = "";
-      mLabelParams = pLabelParams;
-      mSeparatorParams = pSeparatorParams;
-      mConverterParams = pConverterParams;
-      mLineReaderParams = pLineReaderParams;
-      ReadCsv(pStream);
+      try
+      {
+        mPath = "";
+        mLabelParams = pLabelParams;
+        mSeparatorParams = pSeparatorParams;
+        mConverterParams = pConverterParams;
+        mLineReaderParams = pLineReaderParams;
+        ReadCsv(pStream);
+        mIsValid = true;
+      }
+      catch (const std::exception&)
+      {
+        mIsValid = false;
+        throw;
+      }
     }
 
     /**
@@ -598,6 +790,7 @@ namespace rapidcsv
       mIsLE = false;
 #endif
       mHasUtf8BOM = false;
+      mIsValid = false;
     }
 
     /**
@@ -625,6 +818,11 @@ namespace rapidcsv
     template<typename T>
     std::vector<T> GetColumn(const size_t pColumnIdx) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataColumnIdx = GetDataColumnIndex(pColumnIdx);
       std::vector<T> column;
       Converter<T> converter(mConverterParams);
@@ -662,6 +860,16 @@ namespace rapidcsv
     template<typename T>
     std::vector<T> GetColumn(const size_t pColumnIdx, ConvFunc<T> pToVal) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      if (!pToVal)
+      {
+        throw NullPointerException("Conversion function pointer is null", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataColumnIdx = GetDataColumnIndex(pColumnIdx);
       std::vector<T> column;
       for (auto itRow = mData.begin(); itRow != mData.end(); ++itRow)
@@ -684,6 +892,11 @@ namespace rapidcsv
     template<typename T>
     std::vector<T> GetColumn(const std::string& pColumnName) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -701,6 +914,16 @@ namespace rapidcsv
     template<typename T>
     std::vector<T> GetColumn(const std::string& pColumnName, ConvFunc<T> pToVal) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      if (!pToVal)
+      {
+        throw NullPointerException("Conversion function pointer is null", __FUNCTION__, __LINE__);
+      }
+      
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -912,10 +1135,15 @@ namespace rapidcsv
     template<typename T>
     std::vector<T> GetRow(const size_t pRowIdx) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
       std::vector<T> row;
       Converter<T> converter(mConverterParams);
-      for (auto itCol = mData.at(dataRowIdx).begin(); itCol != mData.at(dataRowIdx).end(); ++itCol)
+      for (auto itCol = mData[dataRowIdx].begin(); itCol != mData[dataRowIdx].end(); ++itCol)
       {
         if (std::distance(mData.at(dataRowIdx).begin(), itCol) > mLabelParams.mRowNameIdx)
         {
@@ -936,6 +1164,16 @@ namespace rapidcsv
     template<typename T>
     std::vector<T> GetRow(const size_t pRowIdx, ConvFunc<T> pToVal) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      if (!pToVal)
+      {
+        throw NullPointerException("Conversion function pointer is null", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
       std::vector<T> row;
       Converter<T> converter(mConverterParams);
@@ -959,6 +1197,11 @@ namespace rapidcsv
     template<typename T>
     std::vector<T> GetRow(const std::string& pRowName) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       int rowIdx = GetRowIdx(pRowName);
       if (rowIdx < 0)
       {
@@ -976,6 +1219,16 @@ namespace rapidcsv
     template<typename T>
     std::vector<T> GetRow(const std::string& pRowName, ConvFunc<T> pToVal) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      if (!pToVal)
+      {
+        throw NullPointerException("Conversion function pointer is null", __FUNCTION__, __LINE__);
+      }
+      
       int rowIdx = GetRowIdx(pRowName);
       if (rowIdx < 0)
       {
@@ -1139,6 +1392,11 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const size_t pColumnIdx, const size_t pRowIdx) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataColumnIdx = GetDataColumnIndex(pColumnIdx);
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
 
@@ -1158,6 +1416,16 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const size_t pColumnIdx, const size_t pRowIdx, ConvFunc<T> pToVal) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      if (!pToVal)
+      {
+        throw NullPointerException("Conversion function pointer is null", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataColumnIdx = GetDataColumnIndex(pColumnIdx);
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
 
@@ -1175,6 +1443,11 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const std::string& pColumnName, const std::string& pRowName) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -1200,6 +1473,16 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const std::string& pColumnName, const std::string& pRowName, ConvFunc<T> pToVal) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      if (!pToVal)
+      {
+        throw NullPointerException("Conversion function pointer is null", __FUNCTION__, __LINE__);
+      }
+      
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -1224,6 +1507,11 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const std::string& pColumnName, const size_t pRowIdx) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -1243,6 +1531,16 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const std::string& pColumnName, const size_t pRowIdx, ConvFunc<T> pToVal) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      if (!pToVal)
+      {
+        throw NullPointerException("Conversion function pointer is null", __FUNCTION__, __LINE__);
+      }
+      
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -1261,6 +1559,11 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const size_t pColumnIdx, const std::string& pRowName) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const int rowIdx = GetRowIdx(pRowName);
       if (rowIdx < 0)
       {
@@ -1280,6 +1583,16 @@ namespace rapidcsv
     template<typename T>
     T GetCell(const size_t pColumnIdx, const std::string& pRowName, ConvFunc<T> pToVal) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      if (!pToVal)
+      {
+        throw NullPointerException("Conversion function pointer is null", __FUNCTION__, __LINE__);
+      }
+      
       const int rowIdx = GetRowIdx(pRowName);
       if (rowIdx < 0)
       {
@@ -1298,6 +1611,11 @@ namespace rapidcsv
     template<typename T>
     void SetCell(const size_t pColumnIdx, const size_t pRowIdx, const T& pCell)
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataColumnIdx = GetDataColumnIndex(pColumnIdx);
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
 
@@ -1334,6 +1652,11 @@ namespace rapidcsv
     template<typename T>
     void SetCell(const std::string& pColumnName, const std::string& pRowName, const T& pCell)
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -1358,6 +1681,11 @@ namespace rapidcsv
     template<typename T>
     void SetCell(const size_t pColumnIdx, const std::string& pRowName, const T& pCell)
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const int rowIdx = GetRowIdx(pRowName);
       if (rowIdx < 0)
       {
@@ -1376,6 +1704,11 @@ namespace rapidcsv
     template<typename T>
     void SetCell(const std::string& pColumnName, const size_t pRowIdx, const T& pCell)
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const int columnIdx = GetColumnIdx(pColumnName);
       if (columnIdx < 0)
       {
@@ -1392,6 +1725,11 @@ namespace rapidcsv
      */
     std::string GetColumnName(const size_t pColumnIdx) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataColumnIdx = GetDataColumnIndex(pColumnIdx);
       if (mLabelParams.mColumnNameIdx < 0)
       {
@@ -1408,6 +1746,11 @@ namespace rapidcsv
      */
     void SetColumnName(size_t pColumnIdx, const std::string& pColumnName)
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       if (mLabelParams.mColumnNameIdx < 0)
       {
         throw std::out_of_range("column name row index < 0: " + std::to_string(mLabelParams.mColumnNameIdx));
@@ -1437,6 +1780,11 @@ namespace rapidcsv
      */
     std::vector<std::string> GetColumnNames() const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       if (mLabelParams.mColumnNameIdx >= 0)
       {
         return std::vector<std::string>(mData.at(static_cast<size_t>(mLabelParams.mColumnNameIdx)).begin() +
@@ -1454,6 +1802,11 @@ namespace rapidcsv
      */
     std::string GetRowName(const size_t pRowIdx) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
       if (mLabelParams.mRowNameIdx < 0)
       {
@@ -1470,6 +1823,11 @@ namespace rapidcsv
      */
     void SetRowName(size_t pRowIdx, const std::string& pRowName)
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       const size_t dataRowIdx = GetDataRowIndex(pRowIdx);
       mRowNames[pRowName] = dataRowIdx;
       if (mLabelParams.mRowNameIdx < 0)
@@ -1497,6 +1855,11 @@ namespace rapidcsv
      */
     std::vector<std::string> GetRowNames() const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       std::vector<std::string> rownames;
       if (mLabelParams.mRowNameIdx >= 0)
       {
@@ -1812,32 +2175,57 @@ namespace rapidcsv
 
     size_t GetDataRowCount() const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       return mData.size();
     }
 
     size_t GetDataColumnCount() const
     {
-      const size_t firstDataRow =
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      const size_t firstDataRow = 
         static_cast<size_t>((mLabelParams.mColumnNameIdx >= 0) ? mLabelParams.mColumnNameIdx : 0);
       return (mData.size() > firstDataRow) ? mData.at(firstDataRow).size() : 0;
     }
 
     inline size_t GetDataRowIndex(const size_t pRowIdx) const
     {
-      const size_t firstDataRow =
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      const size_t firstDataRow = 
         static_cast<size_t>((mLabelParams.mColumnNameIdx + 1 >= 0) ? mLabelParams.mColumnNameIdx + 1 : 0);
       return pRowIdx + firstDataRow;
     }
 
     inline size_t GetDataColumnIndex(const size_t pColumnIdx) const
     {
-      const size_t firstDataColumn =
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
+      const size_t firstDataColumn = 
         static_cast<size_t>((mLabelParams.mRowNameIdx + 1 >= 0) ? mLabelParams.mRowNameIdx + 1 : 0);
       return pColumnIdx + firstDataColumn;
     }
 
     std::string Trim(const std::string& pStr) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       if (mSeparatorParams.mTrim)
       {
         std::string str = pStr;
@@ -1858,6 +2246,11 @@ namespace rapidcsv
 
     std::string Unquote(const std::string& pStr) const
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       if (mSeparatorParams.mAutoQuote && (pStr.size() >= 2) &&
           (pStr.front() == mSeparatorParams.mQuoteChar) &&
           (pStr.back() == mSeparatorParams.mQuoteChar))
@@ -1930,6 +2323,11 @@ namespace rapidcsv
 
     static void ReplaceString(std::string& pStr, const std::string& pSearch, const std::string& pReplace)
     {
+      if (!IsValid())
+      {
+        throw InvalidOperationException("Document is not in a valid state", __FUNCTION__, __LINE__);
+      }
+      
       size_t pos = 0;
 
       while ((pos = pStr.find(pSearch, pos)) != std::string::npos)
@@ -1937,6 +2335,16 @@ namespace rapidcsv
         pStr.replace(pos, pSearch.size(), pReplace);
         pos += pReplace.size();
       }
+    }
+
+  public:
+    /**
+     * @brief   Checks if the Document instance is in a valid state.
+     * @returns true if valid, false otherwise.
+     */
+    bool IsValid() const
+    {
+      return mIsValid;
     }
 
   private:
@@ -1953,5 +2361,6 @@ namespace rapidcsv
     bool mIsLE = false;
 #endif
     bool mHasUtf8BOM = false;
+    bool mIsValid = false;
   };
 }
